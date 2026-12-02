@@ -19,7 +19,6 @@ import { renderTaskForm } from "./views/task-form.js";
 
 const STYLE_ID = "workspace-scheduled-prompts-styles";
 const GLOBAL_REFRESH_INTERVAL_MS = 60_000;
-const LANGUAGE_SELECTOR_KEY = "wsp-language-selector";
 const LANGUAGES: Language[] = ["en", "zh"];
 
 function ensureStyles(): void {
@@ -506,7 +505,6 @@ export class WorkspaceScheduledPromptsApp {
   private buildLanguageSelector(current: Language): HTMLDivElement {
     const wrap = document.createElement("div");
     wrap.className = "wsp-lang-selector";
-    wrap.dataset[LANGUAGE_SELECTOR_KEY] = "";
     wrap.setAttribute("role", "group");
     wrap.setAttribute("aria-label", this.t("lang.switch.title"));
 

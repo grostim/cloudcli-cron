@@ -10,11 +10,25 @@ import type {
   WeeklyRecurrenceDefinition,
   WorkspaceTask
 } from "../../shared/model.js";
-import { formatRecurrenceSummary, nextOccurrenceForRecurrence, validateRecurrenceDefinition } from "../../server/recurrence.js";
+import { nextOccurrenceForRecurrence, validateRecurrenceDefinition } from "../../server/recurrence.js";
+import {
+  formatRecurrenceSummaryLocal,
+  createTranslator,
+  detectInitialLanguage,
+  type Language,
+  type Translator
+} from "../i18n.js";
 
 export interface TaskFormHandlers {
   onSubmit(request: Omit<CreateTaskRequest, "workspacePath">): void;
   onCancelEdit(): void;
+}
+
+export type TaskFormLanguage = Language | "auto";
+
+function resolveLanguage(language: TaskFormLanguage = "auto"): Translator {
+  const resolved: Language = language === "auto" ? detectInitialLanguage() : language;
+  return createTranslator(resolved);
 }
 
 const WEEKDAYS: WeekdayName[] = [
@@ -27,11 +41,8 @@ const WEEKDAYS: WeekdayName[] = [
   "sunday"
 ];
 
-function titleCase(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-function recurrenceFields(task: WorkspaceTask | null): string {
+function recurrenceFields(task: WorkspaceTask | null, translate: Translator): string {
+  const t = (key: string, params?: Parameters<Translator>[1]): string => translate(key, params);
   const recurrence = task?.recurrence;
   const scheduleType = recurrence?.scheduleType ?? "daily";
   const timezone = recurrence?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -48,56 +59,56 @@ function recurrenceFields(task: WorkspaceTask | null): string {
 
   return `
     <div class="wsp-field">
-      <label for="wsp-schedule-type">Schedule Type</label>
+      <label for="wsp-schedule-type">${t("task.timing.type.label")}</label>
       <select id="wsp-schedule-type" name="scheduleType">
-        <option value="one_time"${scheduleType === "one_time" ? " selected" : ""}>One-time</option>
-        <option value="daily"${scheduleType === "daily" ? " selected" : ""}>Daily</option>
-        <option value="weekdays"${scheduleType === "weekdays" ? " selected" : ""}>Selected weekdays</option>
-        <option value="weekly"${scheduleType === "weekly" ? " selected" : ""}>Weekly</option>
-        <option value="monthly"${scheduleType === "monthly" ? " selected" : ""}>Monthly</option>
+        <option value="one_time"${scheduleType === "one_time" ? " selected" : ""}>${t("task.timing.one_time")}</option>
+        <option value="daily"${scheduleType === "daily" ? " selected" : ""}>${t("task.timing.daily")}</option>
+        <option value="weekdays"${scheduleType === "weekdays" ? " selected" : ""}>${t("task.timing.weekdays")}</option>
+        <option value="weekly"${scheduleType === "weekly" ? " selected" : ""}>${t("task.timing.weekly")}</option>
+        <option value="monthly"${scheduleType === "monthly" ? " selected" : ""}>${t("task.timing.monthly")}</option>
       </select>
-      <p>Choose when this prompt should run in the current workspace.</p>
+      <p>${t("task.timing.type.help")}</p>
     </div>
     <div class="wsp-field">
-      <label for="wsp-timezone">Timezone</label>
+      <label for="wsp-timezone">${t("task.timing.timezone.label")}</label>
       <input id="wsp-timezone" name="timezone" value="${timezone}" placeholder="Europe/Paris">
-      <p>IANA timezone used to compute the next run.</p>
+      <p>${t("task.timing.timezone.help")}</p>
     </div>
     <div class="wsp-field" data-schedule-scope="timed">
-      <label for="wsp-local-time">Local Time</label>
+      <label for="wsp-local-time">${t("task.timing.localTime.label")}</label>
       <input id="wsp-local-time" name="localTime" value="${localTime}" placeholder="09:00" inputmode="numeric">
-      <p>24-hour local time for recurring schedules.</p>
+      <p>${t("task.timing.localTime.help")}</p>
     </div>
     <div class="wsp-field" data-schedule-scope="one_time">
-      <label for="wsp-run-at">Run At</label>
+      <label for="wsp-run-at">${t("task.timing.runAt.label")}</label>
       <input id="wsp-run-at" name="runAt" value="${runAt}" placeholder="2026-04-26T09:00:00.000Z">
-      <p>Absolute ISO timestamp for a single execution.</p>
+      <p>${t("task.timing.runAt.help")}</p>
     </div>
     <div class="wsp-field wsp-field-span-2" data-schedule-scope="weekdays">
-      <label>Weekdays</label>
+      <label>${t("task.timing.weekdays.label")}</label>
       <div class="wsp-checkbox-group">
         ${WEEKDAYS.map((weekday) => `
           <label class="wsp-checkbox">
             <input type="checkbox" name="weekday" value="${weekday}"${weekdays.includes(weekday) ? " checked" : ""}>
-            <span>${titleCase(weekday.slice(0, 3))}</span>
+            <span>${weekday.slice(0, 3)}</span>
           </label>
         `).join("")}
       </div>
-      <p>Only the checked days will trigger this prompt.</p>
+      <p>${t("task.timing.weekdays.help")}</p>
     </div>
     <div class="wsp-field" data-schedule-scope="weekly">
-      <label for="wsp-day-of-week">Day Of Week</label>
+      <label for="wsp-day-of-week">${t("task.timing.dayOfWeek.label")}</label>
       <select id="wsp-day-of-week" name="dayOfWeek">
         ${WEEKDAYS.map((weekday) => `
-          <option value="${weekday}"${dayOfWeek === weekday ? " selected" : ""}>${titleCase(weekday)}</option>
+          <option value="${weekday}"${dayOfWeek === weekday ? " selected" : ""}>${t(`weekday.${weekday}`)}</option>
         `).join("")}
       </select>
-      <p>The run happens every week on this weekday.</p>
+      <p>${t("task.timing.dayOfWeek.help")}</p>
     </div>
     <div class="wsp-field" data-schedule-scope="monthly">
-      <label for="wsp-day-of-month">Day Of Month</label>
+      <label for="wsp-day-of-month">${t("task.timing.dayOfMonth.label")}</label>
       <input id="wsp-day-of-month" name="dayOfMonth" value="${dayOfMonth}" type="number" min="1" max="31">
-      <p>If the day does not exist in a month, it clamps to the last day.</p>
+      <p>${t("task.timing.dayOfMonth.help")}</p>
     </div>
   `;
 }
@@ -145,58 +156,68 @@ function buildRecurrence(formData: FormData): RecurrenceDefinition {
   }
 }
 
-function summarizeDraft(recurrence: RecurrenceDefinition): string {
+function summarizeDraft(recurrence: RecurrenceDefinition, translate: Translator): string {
+  const t = (key: string, params?: Parameters<Translator>[1]): string => translate(key, params);
+  const summary = formatRecurrenceSummaryLocal(recurrence, translate);
   const nextRunAt = nextOccurrenceForRecurrence(recurrence);
-  return `${formatRecurrenceSummary(recurrence)}${nextRunAt ? ` | Next run: ${nextRunAt}` : " | Next run: unavailable"}`;
+  return nextRunAt
+    ? t("task.preview.nextRun", { day: summary, time: nextRunAt })
+    : t("task.preview.nextRun.unavailable", { day: summary });
 }
 
-export function renderTaskForm(task: WorkspaceTask | null, handlers: TaskFormHandlers): HTMLElement {
+export function renderTaskForm(
+  task: WorkspaceTask | null,
+  handlers: TaskFormHandlers,
+  language: TaskFormLanguage = "auto"
+): HTMLElement {
+  const translate = resolveLanguage(language);
+  const t = (key: string, params?: Parameters<Translator>[1]): string => translate(key, params);
   const section = document.createElement("section");
   section.className = "task-form";
   section.innerHTML = `
     <div class="wsp-section-heading">
-      <h2>${task ? "Edit Schedule" : "Create Schedule"}</h2>
-      <p>${task ? "Update the prompt or cadence, then save the schedule." : "Define the prompt, cadence, and timezone for this workspace."}</p>
+      <h2>${task ? t("task.heading.edit") : t("task.heading.create")}</h2>
+      <p>${task ? t("task.sub.edit") : t("task.sub.create")}</p>
     </div>
     <form class="wsp-form">
       <div class="wsp-panel">
-        <div class="wsp-panel-title">Prompt</div>
+        <div class="wsp-panel-title">${t("task.panel.prompt")}</div>
         <div class="wsp-field">
-          <label for="wsp-name">Name</label>
-          <input id="wsp-name" name="name" value="${task?.name ?? ""}" required placeholder="Morning summary">
-          <p>Short label shown in the schedule list.</p>
+          <label for="wsp-name">${t("task.field.name")}</label>
+          <input id="wsp-name" name="name" value="${task?.name ?? ""}" required placeholder="${t("task.name.placeholder")}">
+          <p>${t("task.name.help")}</p>
         </div>
         <div class="wsp-field">
-          <label for="wsp-prompt">Prompt</label>
-          <textarea id="wsp-prompt" name="prompt" rows="6" required placeholder="Summarize the workspace and highlight blockers.">${task?.prompt ?? ""}</textarea>
-          <p>The exact prompt sent when the job runs.</p>
+          <label for="wsp-prompt">${t("task.field.prompt")}</label>
+          <textarea id="wsp-prompt" name="prompt" rows="6" required placeholder="${t("task.prompt.placeholder")}">${task?.prompt ?? ""}</textarea>
+          <p>${t("task.prompt.help")}</p>
         </div>
       </div>
 
       <div class="wsp-panel">
-        <div class="wsp-panel-title">Timing</div>
+        <div class="wsp-panel-title">${t("task.panel.timing")}</div>
         <div class="wsp-form-grid">
-          ${recurrenceFields(task)}
+          ${recurrenceFields(task, translate)}
         </div>
       </div>
 
       <div class="wsp-panel">
-        <div class="wsp-panel-title">Validation</div>
+        <div class="wsp-panel-title">${t("task.panel.validation")}</div>
         <p class="wsp-feedback" data-testid="task-form-feedback" role="alert"></p>
         <div class="wsp-preview" data-testid="task-form-preview"></div>
-        <p class="wsp-preview-note">Saving creates or updates the job immediately in this workspace.</p>
+        <p class="wsp-preview-note">${t("task.validation.note")}</p>
       </div>
 
       <div class="wsp-form-actions">
-        <button type="submit">${task ? "Save Schedule" : "Create Schedule"}</button>
-        ${task ? '<button type="button" data-testid="cancel-edit" class="wsp-secondary-button">Cancel</button>' : ""}
+        <button type="submit">${task ? t("task.button.save") : t("task.button.create")}</button>
+        ${task ? `<button type="button" data-testid="cancel-edit" class="wsp-secondary-button">${t("task.button.cancel")}</button>` : ""}
       </div>
     </form>
   `;
 
   const form = section.querySelector("form");
   if (!form) {
-    throw new Error("Task form failed to render");
+    throw new Error(t("task.form.failed"));
   }
 
   const feedback = section.querySelector<HTMLElement>('[data-testid="task-form-feedback"]');
@@ -204,7 +225,7 @@ export function renderTaskForm(task: WorkspaceTask | null, handlers: TaskFormHan
   const cancel = section.querySelector<HTMLButtonElement>('[data-testid="cancel-edit"]');
 
   if (!feedback || !preview) {
-    throw new Error("Task form feedback elements failed to render");
+    throw new Error(t("task.form.feedbackFailed"));
   }
 
   const syncVisibility = (): void => {
@@ -230,18 +251,18 @@ export function renderTaskForm(task: WorkspaceTask | null, handlers: TaskFormHan
     const prompt = String(formData.get("prompt") ?? "").trim();
 
     if (!name || !prompt) {
-      preview.textContent = "Complete the name and prompt to preview this schedule.";
+      preview.textContent = t("task.preview.complete");
       return null;
     }
 
     try {
       const recurrence = buildRecurrence(formData);
       validateRecurrenceDefinition(recurrence);
-      preview.textContent = summarizeDraft(recurrence);
+      preview.textContent = summarizeDraft(recurrence, translate);
       return recurrence;
     } catch (error) {
-      preview.textContent = "Preview unavailable.";
-      feedback.textContent = error instanceof Error ? error.message : "Invalid schedule.";
+      preview.textContent = t("task.preview.unavailable");
+      feedback.textContent = error instanceof Error ? error.message : t("task.error.invalid");
       return null;
     }
   };
@@ -257,7 +278,7 @@ export function renderTaskForm(task: WorkspaceTask | null, handlers: TaskFormHan
     const prompt = String(formData.get("prompt") ?? "").trim();
 
     if (!name || !prompt) {
-      feedback.textContent = "Name and prompt are required.";
+      feedback.textContent = t("task.error.required");
       return;
     }
 

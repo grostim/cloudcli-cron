@@ -834,20 +834,28 @@ export class WorkspaceScheduledPromptsApp {
 
     const heading = document.createElement("header");
     heading.className = "wsp-header";
-    heading.innerHTML = `
-      <div>
-        <h1>${this.t("plugin.title")}</h1>
-        <p>${snapshot.activeTab === "global"
-          ? this.t("header.subtitle.global")
-          : this.t("header.subtitle.workspace")}</p>
-      </div>
-      <div class="wsp-header-right">
-        ${this.buildLanguageSelector(this.language)}
-        <div class="wsp-workspace-chip">
-          ${snapshot.activeTab === "global" ? this.t("header.workspaceChip.global") : snapshot.workspacePath ?? this.t("header.workspaceChip.none")}
-        </div>
-      </div>
-    `;
+
+    const headingLeft = document.createElement("div");
+    const h1 = document.createElement("h1");
+    h1.textContent = this.t("plugin.title");
+    const subtitle = document.createElement("p");
+    subtitle.textContent = snapshot.activeTab === "global"
+      ? this.t("header.subtitle.global")
+      : this.t("header.subtitle.workspace");
+    headingLeft.append(h1, subtitle);
+
+    const headingRight = document.createElement("div");
+    headingRight.className = "wsp-header-right";
+    headingRight.append(this.buildLanguageSelector(this.language));
+
+    const chip = document.createElement("div");
+    chip.className = "wsp-workspace-chip";
+    chip.textContent = snapshot.activeTab === "global"
+      ? this.t("header.workspaceChip.global")
+      : snapshot.workspacePath ?? this.t("header.workspaceChip.none");
+    headingRight.append(chip);
+
+    heading.append(headingLeft, headingRight);
     root.append(heading);
 
     const tabs = document.createElement("div");

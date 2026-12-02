@@ -30,7 +30,7 @@ export interface AppState {
 
 export const DEFAULT_CAPABILITY: ExecutionCapability = {
   status: "needs_config",
-  message: "Open a workspace to configure scheduled prompts."
+  message: ""
 };
 
 type Listener = (state: AppState) => void;

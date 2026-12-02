@@ -2,6 +2,14 @@ import type { CreateTaskRequest, GlobalDashboardActionResponse, UpdateTaskReques
 import type { GlobalDashboardFilter, GlobalJobRunStatus, WorkspaceTask } from "../shared/model.js";
 import type { PluginAPI } from "../types.js";
 import { PluginRpcClient } from "./api.js";
+import {
+  createTranslator,
+  detectInitialLanguage,
+  otherLanguage,
+  persistLanguage,
+  type Language,
+  type Translator
+} from "./i18n.js";
 import { AppStateStore, DEFAULT_CAPABILITY } from "./state.js";
 import { renderExecutionBanner } from "./views/execution-banner.js";
 import { renderGlobalDashboard } from "./views/global-dashboard.js";
@@ -11,6 +19,7 @@ import { renderTaskForm } from "./views/task-form.js";
 
 const STYLE_ID = "workspace-scheduled-prompts-styles";
 const GLOBAL_REFRESH_INTERVAL_MS = 60_000;
+const LANGUAGES: Language[] = ["en", "zh"];
 
 function ensureStyles(): void {
   if (document.getElementById(STYLE_ID)) {
@@ -97,8 +106,37 @@ function ensureStyles(): void {
     }
     .wsp-header h1 { font-size: 18px; font-weight: 650; }
     .wsp-header p { color: var(--wsp-muted); margin-top: 4px; }
+    .wsp-header-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      min-width: 0;
+    }
+    .wsp-lang-selector {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px;
+      border: 1px solid var(--wsp-border);
+      border-radius: 999px;
+      background: var(--wsp-bg);
+    }
+    .wsp-lang-option {
+      border: 0;
+      background: transparent;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--wsp-muted);
+      cursor: pointer;
+    }
+    .wsp-lang-option[data-active="true"] {
+      background: var(--wsp-accent);
+      color: #ffffff;
+    }
     .wsp-workspace-chip {
-      max-width: 42%;
+      max-width: 100%;
       padding: 8px 10px;
       border: 1px solid var(--wsp-border);
       border-radius: 10px;
@@ -106,7 +144,7 @@ function ensureStyles(): void {
       color: var(--wsp-muted);
       font-size: 12px;
       text-align: right;
-      word-break: break-word;
+      white-space: nowrap;
     }
 
     .wsp-banner {
@@ -406,13 +444,16 @@ function ensureStyles(): void {
       .wsp-global-summary {
         grid-template-columns: 1fr;
       }
-      .wsp-field-span-2,
-      .wsp-workspace-chip {
+      .wsp-field-span-2 {
         grid-column: auto;
         max-width: 100%;
       }
       .wsp-header {
         flex-direction: column;
+        align-items: stretch;
+      }
+      .wsp-header-right {
+        align-items: stretch;
       }
     }
   `;
@@ -446,9 +487,44 @@ export class WorkspaceScheduledPromptsApp {
   private readonly state = new AppStateStore();
   private unsubscribe: (() => void) | null = null;
   private globalRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  private language: Language = detectInitialLanguage();
+  private translate: Translator = createTranslator(this.language);
+  private t: (key: string, params?: Parameters<Translator>[1]) => string = (key, params) => this.translate(key, params);
 
   constructor(private readonly container: HTMLElement, private readonly api: PluginAPI) {
     this.rpc = new PluginRpcClient(api);
+  }
+
+  private setLanguage(language: Language): void {
+    if (language === this.language) {
+      return;
+    }
+    this.language = language;
+    this.translate = createTranslator(language);
+    this.t = (key, params) => this.translate(key, params);
+    persistLanguage(language);
+    this.render();
+  }
+
+  private buildLanguageSelector(current: Language): HTMLDivElement {
+    const wrap = document.createElement("div");
+    wrap.className = "wsp-lang-selector";
+    wrap.setAttribute("role", "group");
+    wrap.setAttribute("aria-label", this.t("lang.switch.title"));
+
+    for (const lang of LANGUAGES) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `wsp-lang-option${lang === current ? " wsp-lang-option-active" : ""}`;
+      button.dataset.active = String(lang === current);
+      button.textContent = this.t(`lang.${lang}`);
+      button.setAttribute("aria-pressed", String(lang === current));
+      button.addEventListener("click", () => {
+        this.setLanguage(lang);
+      });
+      wrap.append(button);
+    }
+    return wrap;
   }
 
   async mount(): Promise<void> {
@@ -502,7 +578,7 @@ export class WorkspaceScheduledPromptsApp {
     } catch (error) {
       this.state.patch({
         globalBusy: false,
-        globalError: error instanceof Error ? error.message : "Failed to load global dashboard."
+        globalError: error instanceof Error ? error.message : this.t("error.loadGlobal")
       });
       return false;
     }
@@ -581,7 +657,7 @@ export class WorkspaceScheduledPromptsApp {
           break;
         case "retry":
           if (!runId) {
-            throw new Error("Missing retry target.");
+            throw new Error(this.t("error.missingRetryTarget"));
           }
           response = await this.rpc.globalRetryTask(workspaceKey, taskId, { runId });
           break;
@@ -595,19 +671,19 @@ export class WorkspaceScheduledPromptsApp {
         }
       }
       await this.loadGlobalDashboard(true);
-      const messageByAction: Record<typeof action, string> = {
-        run_now: `Manual run finished for "${response.task.name}".`,
-        pause: `Schedule "${response.task.name}" paused.`,
-        resume: `Schedule "${response.task.name}" resumed.`,
-        retry: `Retry finished for "${response.task.name}".`
+      const messageKeyByAction: Record<typeof action, string> = {
+        run_now: "success.globalRunNow",
+        pause: "success.globalPaused",
+        resume: "success.globalResumed",
+        retry: "success.globalRetry"
       };
       this.state.patch({
-        successMessage: messageByAction[action],
+        successMessage: this.t(messageKeyByAction[action], { name: response.task.name }),
         error: null
       });
     } catch (error) {
       this.state.patch({
-        error: error instanceof Error ? error.message : "Failed to perform the global action.",
+        error: error instanceof Error ? error.message : this.t("error.globalAction"),
         successMessage: null
       });
     } finally {
@@ -676,7 +752,7 @@ export class WorkspaceScheduledPromptsApp {
     } catch (error) {
       this.state.patch({
         busy: false,
-        error: error instanceof Error ? error.message : "Failed to load workspace state.",
+        error: error instanceof Error ? error.message : this.t("error.loadWorkspace"),
         executionProfile: null,
         successMessage: null
       });
@@ -717,7 +793,7 @@ export class WorkspaceScheduledPromptsApp {
     this.state.patch({
       editingTaskId: null,
       error: null,
-      successMessage: `Schedule "${response.task.name}" created.`,
+      successMessage: this.t("success.scheduleCreated", { name: response.task.name }),
       highlightedTaskId: response.task.id
     });
     await this.loadGlobalDashboard(true);
@@ -746,7 +822,7 @@ export class WorkspaceScheduledPromptsApp {
     this.state.patch({
       editingTaskId: null,
       error: null,
-      successMessage: `Schedule "${response.task.name}" updated.`,
+      successMessage: this.t("success.scheduleUpdated", { name: response.task.name }),
       highlightedTaskId: response.task.id
     });
     await this.loadGlobalDashboard(true);
@@ -762,17 +838,28 @@ export class WorkspaceScheduledPromptsApp {
 
     const heading = document.createElement("header");
     heading.className = "wsp-header";
-    heading.innerHTML = `
-      <div>
-        <h1>Scheduled Prompt</h1>
-        <p>${snapshot.activeTab === "global"
-          ? "Monitor scheduled jobs across all known workspaces."
-          : "Create, review, and monitor scheduled prompts for the active workspace."}</p>
-      </div>
-      <div class="wsp-workspace-chip">
-        ${snapshot.activeTab === "global" ? "Global overview" : snapshot.workspacePath ?? "No workspace selected"}
-      </div>
-    `;
+
+    const headingLeft = document.createElement("div");
+    const h1 = document.createElement("h1");
+    h1.textContent = this.t("plugin.title");
+    const subtitle = document.createElement("p");
+    subtitle.textContent = snapshot.activeTab === "global"
+      ? this.t("header.subtitle.global")
+      : this.t("header.subtitle.workspace");
+    headingLeft.append(h1, subtitle);
+
+    const headingRight = document.createElement("div");
+    headingRight.className = "wsp-header-right";
+    headingRight.append(this.buildLanguageSelector(this.language));
+
+    const chip = document.createElement("div");
+    chip.className = "wsp-workspace-chip";
+    chip.textContent = snapshot.activeTab === "global"
+      ? this.t("header.workspaceChip.global")
+      : snapshot.workspacePath ?? this.t("header.workspaceChip.none");
+    headingRight.append(chip);
+
+    heading.append(headingLeft, headingRight);
     root.append(heading);
 
     const tabs = document.createElement("div");
@@ -781,7 +868,7 @@ export class WorkspaceScheduledPromptsApp {
     globalTab.type = "button";
     globalTab.className = "wsp-tab";
     globalTab.dataset.active = String(snapshot.activeTab === "global");
-    globalTab.textContent = "Global";
+    globalTab.textContent = this.t("tab.global");
     globalTab.addEventListener("click", () => {
       this.state.patch({ activeTab: "global", error: null, successMessage: null });
       void this.loadGlobalDashboard();
@@ -792,7 +879,7 @@ export class WorkspaceScheduledPromptsApp {
     workspaceTab.type = "button";
     workspaceTab.className = "wsp-tab";
     workspaceTab.dataset.active = String(snapshot.activeTab === "workspace");
-    workspaceTab.textContent = "Workspace";
+    workspaceTab.textContent = this.t("tab.workspace");
     workspaceTab.disabled = !snapshot.workspacePath;
     workspaceTab.addEventListener("click", () => {
       this.state.patch({ activeTab: "workspace", error: null, successMessage: null });
@@ -801,18 +888,18 @@ export class WorkspaceScheduledPromptsApp {
     root.append(tabs);
 
     if (snapshot.error) {
-      root.append(renderBanner("error", "Action required", snapshot.error));
+      root.append(renderBanner("error", this.t("banner.actionRequired"), snapshot.error));
     }
 
     if (snapshot.successMessage) {
-      const success = renderBanner("success", "Saved", snapshot.successMessage);
+      const success = renderBanner("success", this.t("banner.saved"), snapshot.successMessage);
       success.setAttribute("role", "status");
       success.setAttribute("aria-live", "polite");
       root.append(success);
     }
 
     if (snapshot.busy) {
-      root.append(renderBanner("info", "Loading", "Refreshing workspace schedules and run history."));
+      root.append(renderBanner("info", this.t("banner.loading"), this.t("banner.loading.text")));
     }
 
     const main = document.createElement("div");
@@ -855,7 +942,8 @@ export class WorkspaceScheduledPromptsApp {
               void this.dispatchGlobalAction("retry", workspaceKey, taskId, runId);
             }
           },
-          snapshot.globalPendingActionKey
+          snapshot.globalPendingActionKey,
+          this.language
         )
       );
       root.append(main);
@@ -870,13 +958,13 @@ export class WorkspaceScheduledPromptsApp {
         onSubmit: (request) => {
           void this.handleSaveTask(request).catch((error) => {
             this.state.patch({
-              error: error instanceof Error ? error.message : "Failed to save task.",
+              error: error instanceof Error ? error.message : this.t("error.saveTask"),
               successMessage: null
             });
           });
         },
         onCancelEdit: () => this.state.patch({ editingTaskId: null, error: null, successMessage: null })
-      })
+      }, this.language)
     );
 
     const right = document.createElement("div");
@@ -893,17 +981,17 @@ export class WorkspaceScheduledPromptsApp {
               capability: response.capability,
               executionProfile: response.executionProfile,
               error: null,
-              successMessage: "Execution settings saved.",
+              successMessage: this.t("success.executionSaved"),
               highlightedTaskId: null
             });
           }).catch((error) => {
             this.state.patch({
-              error: error instanceof Error ? error.message : "Failed to save execution settings.",
+              error: error instanceof Error ? error.message : this.t("error.saveExecution"),
               successMessage: null
             });
           });
         }
-      })
+      }, this.language)
     );
     right.append(
       renderScheduleList(snapshot.tasks, {
@@ -922,10 +1010,10 @@ export class WorkspaceScheduledPromptsApp {
             if (this.state.snapshot.editingTaskId === taskId) {
               this.state.patch({ editingTaskId: null });
             }
-            return this.reconcileWorkspaceState(workspacePath, "Schedule deleted.", null);
+            return this.reconcileWorkspaceState(workspacePath, this.t("success.scheduleDeleted"), null);
           }).catch((error) => {
             this.state.patch({
-              error: error instanceof Error ? error.message : "Failed to delete task.",
+              error: error instanceof Error ? error.message : this.t("error.deleteTask"),
               successMessage: null
             });
           });
@@ -936,10 +1024,10 @@ export class WorkspaceScheduledPromptsApp {
             return;
           }
           void this.rpc.pauseTask(taskId, workspacePath).then((response) => {
-            return this.reconcileWorkspaceState(workspacePath, `Schedule "${response.task.name}" paused.`, response.task.id);
+            return this.reconcileWorkspaceState(workspacePath, this.t("success.paused", { name: response.task.name }), response.task.id);
           }).catch((error) => {
             this.state.patch({
-              error: error instanceof Error ? error.message : "Failed to pause task.",
+              error: error instanceof Error ? error.message : this.t("error.pauseTask"),
               successMessage: null
             });
           });
@@ -950,10 +1038,10 @@ export class WorkspaceScheduledPromptsApp {
             return;
           }
           void this.rpc.resumeTask(taskId, workspacePath).then((response) => {
-            return this.reconcileWorkspaceState(workspacePath, `Schedule "${response.task.name}" resumed.`, response.task.id);
+            return this.reconcileWorkspaceState(workspacePath, this.t("success.resumed", { name: response.task.name }), response.task.id);
           }).catch((error) => {
             this.state.patch({
-              error: error instanceof Error ? error.message : "Failed to resume task.",
+              error: error instanceof Error ? error.message : this.t("error.resumeTask"),
               successMessage: null
             });
           });
@@ -964,10 +1052,10 @@ export class WorkspaceScheduledPromptsApp {
             return;
           }
           void this.rpc.duplicateTask(taskId, workspacePath).then((response) => {
-            return this.reconcileWorkspaceState(workspacePath, `Schedule "${response.task.name}" duplicated.`, response.task.id);
+            return this.reconcileWorkspaceState(workspacePath, this.t("success.duplicated", { name: response.task.name }), response.task.id);
           }).catch((error) => {
             this.state.patch({
-              error: error instanceof Error ? error.message : "Failed to duplicate task.",
+              error: error instanceof Error ? error.message : this.t("error.duplicateTask"),
               successMessage: null
             });
           });
@@ -982,15 +1070,15 @@ export class WorkspaceScheduledPromptsApp {
               runs: [response.run, ...this.state.snapshot.runs.filter((run) => run.id !== response.run.id)],
               error: null
             });
-            return this.reconcileWorkspaceState(workspacePath, "Manual run finished.", taskId);
+            return this.reconcileWorkspaceState(workspacePath, this.t("success.manualRunFinished"), taskId);
           }).catch((error) => {
             this.state.patch({
-              error: error instanceof Error ? error.message : "Failed to start manual run.",
+              error: error instanceof Error ? error.message : this.t("error.startManualRun"),
               successMessage: null
             });
           });
         }
-      }, snapshot.highlightedTaskId)
+      }, snapshot.highlightedTaskId, this.language)
     );
     right.append(renderRunHistory(snapshot.runs, {
       onRetry: (runId) => {
@@ -1003,15 +1091,15 @@ export class WorkspaceScheduledPromptsApp {
             runs: [response.run, ...this.state.snapshot.runs.filter((run) => run.id !== response.run.id)],
             error: null
           });
-          return this.reconcileWorkspaceState(workspacePath, "Retry finished.", null);
+          return this.reconcileWorkspaceState(workspacePath, this.t("success.retryFinished"), null);
         }).catch((error) => {
           this.state.patch({
-            error: error instanceof Error ? error.message : "Failed to retry run.",
+            error: error instanceof Error ? error.message : this.t("error.retryRun"),
             successMessage: null
           });
         });
       }
-    }));
+    }, this.language));
     main.append(left, right);
     root.append(main);
 

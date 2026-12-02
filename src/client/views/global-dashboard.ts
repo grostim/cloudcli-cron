@@ -6,6 +6,7 @@ import type {
   GlobalJobRecord,
   WorkspaceAvailabilityState
 } from "../../shared/model.js";
+import { createTranslator, detectInitialLanguage, type Language, type Translator } from "../i18n.js";
 
 export interface GlobalDashboardHandlers {
   onRefresh(): void;
@@ -19,8 +20,15 @@ export interface GlobalDashboardHandlers {
   onRetry(workspaceKey: string, taskId: string, runId: string): void;
 }
 
-function statusLabel(job: GlobalJobRecord): string {
-  return job.lastRunStatus.replace(/_/gu, " ");
+export type GlobalDashboardLanguage = Language | "auto";
+
+function resolveLanguage(language: GlobalDashboardLanguage = "auto"): Translator {
+  const resolved: Language = language === "auto" ? detectInitialLanguage() : language;
+  return createTranslator(resolved);
+}
+
+function statusLabel(translate: Translator, job: GlobalJobRecord): string {
+  return translate(`global.status.${job.lastRunStatus}`);
 }
 
 function isProblemJob(job: GlobalJobRecord): boolean {
@@ -39,13 +47,16 @@ function isProblemJob(job: GlobalJobRecord): boolean {
   );
 }
 
-function workspaceLabel(workspace: WorkspaceAvailabilityState): string {
+function workspaceLabel(translate: Translator, workspace: WorkspaceAvailabilityState): string {
   return workspace.status === "available"
     ? `${workspace.workspaceLabel} (${workspace.jobCount})`
-    : `${workspace.workspaceLabel} (${workspace.status})`;
+    : `${workspace.workspaceLabel} (${translate(`global.availability.${workspace.status}`)})`;
 }
 
-function renderWorkspaceSummary(workspaces: WorkspaceAvailabilityState[]): HTMLElement {
+function renderWorkspaceSummary(
+  workspaces: WorkspaceAvailabilityState[],
+  translate: Translator
+): HTMLElement {
   const wrapper = document.createElement("div");
   wrapper.className = "wsp-global-workspaces";
 
@@ -53,7 +64,7 @@ function renderWorkspaceSummary(workspaces: WorkspaceAvailabilityState[]): HTMLE
     const item = document.createElement("div");
     item.className = "wsp-global-workspace-pill";
     item.dataset.status = workspace.status;
-    item.textContent = workspaceLabel(workspace);
+    item.textContent = workspaceLabel(translate, workspace);
     wrapper.append(item);
   }
 
@@ -90,16 +101,16 @@ function buildFilterField(
   return field;
 }
 
-function actionButtonLabel(action: "run_now" | "pause" | "resume" | "retry"): string {
+function actionButtonLabel(translate: Translator, action: "run_now" | "pause" | "resume" | "retry"): string {
   switch (action) {
     case "run_now":
-      return "Run Now";
+      return translate("global.action.run_now");
     case "pause":
-      return "Pause";
+      return translate("global.action.pause");
     case "resume":
-      return "Resume";
+      return translate("global.action.resume");
     case "retry":
-      return "Retry";
+      return translate("global.action.retry");
   }
 }
 
@@ -115,8 +126,11 @@ export function renderGlobalDashboard(
   error: string | null,
   filters: GlobalDashboardFilter,
   handlers: GlobalDashboardHandlers,
-  pendingActionKey: string | null = null
+  pendingActionKey: string | null = null,
+  language: GlobalDashboardLanguage = "auto"
 ): HTMLElement {
+  const translate = resolveLanguage(language);
+  const t = (key: string, params?: Parameters<Translator>[1]): string => translate(key, params);
   const section = document.createElement("section");
   section.className = "wsp-global-dashboard wsp-panel";
 
@@ -124,15 +138,15 @@ export function renderGlobalDashboard(
   header.className = "wsp-global-dashboard-head";
   header.innerHTML = `
     <div class="wsp-section-heading">
-      <h2>Global Dashboard</h2>
-      <p>See all scheduled jobs across known workspaces.</p>
+      <h2>${t("global.heading")}</h2>
+      <p>${t("global.sub")}</p>
     </div>
   `;
 
   const refresh = document.createElement("button");
   refresh.type = "button";
   refresh.className = "wsp-secondary-button";
-  refresh.textContent = busy ? "Refreshing..." : "Refresh";
+  refresh.textContent = busy ? t("global.refreshing") : t("global.refresh");
   refresh.disabled = busy;
   refresh.addEventListener("click", () => handlers.onRefresh());
   header.append(refresh);
@@ -148,7 +162,7 @@ export function renderGlobalDashboard(
 
   if (!snapshot) {
     const empty = document.createElement("p");
-    empty.textContent = busy ? "Loading global dashboard..." : "No global snapshot loaded yet.";
+    empty.textContent = busy ? t("global.loading") : t("global.notLoaded");
     section.append(empty);
     return section;
   }
@@ -156,29 +170,29 @@ export function renderGlobalDashboard(
   const controls = document.createElement("div");
   controls.className = "wsp-global-controls";
   controls.append(
-    buildFilterField("Status", "statusFilter", [
-      { value: "", label: "All statuses", selected: filters.status === undefined },
-      { value: "problem", label: "Problem jobs", selected: filters.status === "problem" },
-      { value: "healthy", label: "Healthy", selected: filters.status === "healthy" },
-      { value: "paused", label: "Paused", selected: filters.status === "paused" },
-      { value: "running", label: "Running", selected: filters.status === "running" },
-      { value: "failed", label: "Failed", selected: filters.status === "failed" },
-      { value: "missed", label: "Missed", selected: filters.status === "missed" },
-      { value: "never_run", label: "Never run", selected: filters.status === "never_run" }
+    buildFilterField(t("global.filter.status"), "statusFilter", [
+      { value: "", label: t("global.filter.status.all"), selected: filters.status === undefined },
+      { value: "problem", label: t("global.filter.status.problem"), selected: filters.status === "problem" },
+      { value: "healthy", label: t("global.filter.status.healthy"), selected: filters.status === "healthy" },
+      { value: "paused", label: t("global.filter.status.paused"), selected: filters.status === "paused" },
+      { value: "running", label: t("global.filter.status.running"), selected: filters.status === "running" },
+      { value: "failed", label: t("global.filter.status.failed"), selected: filters.status === "failed" },
+      { value: "missed", label: t("global.filter.status.missed"), selected: filters.status === "missed" },
+      { value: "never_run", label: t("global.filter.status.never_run"), selected: filters.status === "never_run" }
     ]),
-    buildFilterField("Workspace", "workspaceFilter", [
-      { value: "", label: "All workspaces", selected: filters.workspaceKey === undefined },
+    buildFilterField(t("global.filter.workspace"), "workspaceFilter", [
+      { value: "", label: t("global.filter.workspace.all"), selected: filters.workspaceKey === undefined },
       ...snapshot.workspaces.map((workspace) => ({
         value: workspace.workspaceKey,
         label: workspace.workspaceLabel,
         selected: filters.workspaceKey === workspace.workspaceKey
       }))
     ]),
-    buildFilterField("Sort", "sortBy", [
-      { value: "urgency", label: "Urgency", selected: filters.sortBy === "urgency" },
-      { value: "next_run", label: "Next run", selected: filters.sortBy === "next_run" },
-      { value: "workspace", label: "Workspace", selected: filters.sortBy === "workspace" },
-      { value: "name", label: "Name", selected: filters.sortBy === "name" }
+    buildFilterField(t("global.filter.sort"), "sortBy", [
+      { value: "urgency", label: t("global.filter.sort.urgency"), selected: filters.sortBy === "urgency" },
+      { value: "next_run", label: t("global.filter.sort.next_run"), selected: filters.sortBy === "next_run" },
+      { value: "workspace", label: t("global.filter.sort.workspace"), selected: filters.sortBy === "workspace" },
+      { value: "name", label: t("global.filter.sort.name"), selected: filters.sortBy === "name" }
     ])
   );
   section.append(controls);
@@ -193,24 +207,24 @@ export function renderGlobalDashboard(
   const summary = document.createElement("div");
   summary.className = "wsp-global-summary";
   summary.innerHTML = `
-    <div class="wsp-global-card"><strong>${snapshot.summary.totalJobs}</strong><span>Total jobs</span></div>
-    <div class="wsp-global-card"><strong>${snapshot.summary.activeJobs}</strong><span>Active jobs</span></div>
-    <div class="wsp-global-card"><strong>${snapshot.summary.pausedJobs}</strong><span>Paused jobs</span></div>
-    <div class="wsp-global-card"><strong>${snapshot.summary.problemJobs}</strong><span>Problem jobs</span></div>
-    <div class="wsp-global-card"><strong>${snapshot.summary.workspacesDegraded}</strong><span>Degraded workspaces</span></div>
+    <div class="wsp-global-card"><strong>${snapshot.summary.totalJobs}</strong><span>${t("global.summary.totalJobs")}</span></div>
+    <div class="wsp-global-card"><strong>${snapshot.summary.activeJobs}</strong><span>${t("global.summary.activeJobs")}</span></div>
+    <div class="wsp-global-card"><strong>${snapshot.summary.pausedJobs}</strong><span>${t("global.summary.pausedJobs")}</span></div>
+    <div class="wsp-global-card"><strong>${snapshot.summary.problemJobs}</strong><span>${t("global.summary.problemJobs")}</span></div>
+    <div class="wsp-global-card"><strong>${snapshot.summary.workspacesDegraded}</strong><span>${t("global.summary.degradedWorkspaces")}</span></div>
   `;
   section.append(summary);
-  section.append(renderWorkspaceSummary(snapshot.workspaces));
+  section.append(renderWorkspaceSummary(snapshot.workspaces, translate));
 
   if (snapshot.partialData || snapshot.warnings.length) {
     const warning = document.createElement("div");
     warning.className = "wsp-banner wsp-banner-info";
     const title = document.createElement("strong");
-    title.textContent = "Partial data";
+    title.textContent = t("global.partialData");
     warning.append(title);
 
     const intro = document.createElement("span");
-    intro.textContent = snapshot.warnings[0] ?? "One or more workspaces could not be read completely.";
+    intro.textContent = snapshot.warnings[0] ?? t("global.partialData.default");
     warning.append(intro);
 
     if (snapshot.warnings.length > 1) {
@@ -228,7 +242,7 @@ export function renderGlobalDashboard(
 
   if (!snapshot.jobs.length) {
     const empty = document.createElement("p");
-    empty.textContent = "No scheduled jobs found across known workspaces.";
+    empty.textContent = t("global.empty");
     section.append(empty);
     return section;
   }
@@ -258,21 +272,21 @@ export function renderGlobalDashboard(
 
     const status = document.createElement("span");
     status.className = "wsp-status-chip";
-    status.textContent = statusLabel(job);
+    status.textContent = statusLabel(translate, job);
     head.append(titleBlock, status);
     item.append(head);
 
     const meta = document.createElement("div");
     meta.className = "wsp-task-meta";
     appendMeta(meta, job.recurrenceSummary);
-    appendMeta(meta, `Next run: ${job.nextRunAt ?? "Not scheduled"}`);
-    appendMeta(meta, `Workspace: ${job.workspaceAvailability}`);
-    appendMeta(meta, `Path: ${job.workspacePath}`);
+    appendMeta(meta, job.nextRunAt ? t("global.meta.nextRun", { time: job.nextRunAt }) : t("global.meta.notScheduled", { value: "Not scheduled" }));
+    appendMeta(meta, t("global.meta.workspace", { value: translate(`global.availability.${job.workspaceAvailability}`) }));
+    appendMeta(meta, t("global.meta.path", { value: job.workspacePath }));
     if (job.lastRunFinishedAt) {
-      appendMeta(meta, `Last finished: ${job.lastRunFinishedAt}`);
+      appendMeta(meta, t("global.meta.lastFinished", { value: job.lastRunFinishedAt }));
     }
     if (isProblemJob(job)) {
-      appendMeta(meta, "Needs attention");
+      appendMeta(meta, t("global.meta.needsAttention"));
     }
     item.append(meta);
 
@@ -282,7 +296,7 @@ export function renderGlobalDashboard(
     const openWorkspace = document.createElement("button");
     openWorkspace.type = "button";
     openWorkspace.dataset.action = "open-workspace";
-    openWorkspace.textContent = "Open Workspace";
+    openWorkspace.textContent = t("global.button.openWorkspace");
     openWorkspace.disabled = !job.workspaceDrilldownAvailable;
     openWorkspace.addEventListener("click", () => handlers.onOpenWorkspace(job.workspacePath, job.taskId));
     actions.append(openWorkspace);
@@ -292,7 +306,7 @@ export function renderGlobalDashboard(
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.action = action;
-      button.textContent = isPending ? "Working..." : actionButtonLabel(action);
+      button.textContent = isPending ? t("global.button.working") : actionButtonLabel(translate, action);
       button.disabled = busy || isPending || job.workspaceAvailability === "unavailable";
       if (action === "retry" && !job.latestActionableRunId) {
         button.disabled = true;

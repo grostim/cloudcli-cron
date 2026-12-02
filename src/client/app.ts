@@ -111,6 +111,7 @@ function ensureStyles(): void {
       flex-direction: column;
       align-items: flex-end;
       gap: 8px;
+      min-width: 0;
     }
     .wsp-lang-selector {
       display: inline-flex;
@@ -135,7 +136,7 @@ function ensureStyles(): void {
       color: #ffffff;
     }
     .wsp-workspace-chip {
-      max-width: 42%;
+      max-width: 100%;
       padding: 8px 10px;
       border: 1px solid var(--wsp-border);
       border-radius: 10px;
@@ -143,7 +144,7 @@ function ensureStyles(): void {
       color: var(--wsp-muted);
       font-size: 12px;
       text-align: right;
-      word-break: break-word;
+      white-space: nowrap;
     }
 
     .wsp-banner {
@@ -443,13 +444,16 @@ function ensureStyles(): void {
       .wsp-global-summary {
         grid-template-columns: 1fr;
       }
-      .wsp-field-span-2,
-      .wsp-workspace-chip {
+      .wsp-field-span-2 {
         grid-column: auto;
         max-width: 100%;
       }
       .wsp-header {
         flex-direction: column;
+        align-items: stretch;
+      }
+      .wsp-header-right {
+        align-items: stretch;
       }
     }
   `;

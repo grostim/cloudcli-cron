@@ -1,6 +1,6 @@
 import * as os from "node:os";
 import path from "node:path";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { DateTime } from "luxon";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SchedulerService } from "../../src/server/scheduler.js";
@@ -301,5 +301,68 @@ describe("scheduler service integration", () => {
     expect(ledger.runs).toHaveLength(2);
     expect(ledger.runs[0]?.id).toBe(retriedRun.id);
     expect(ledger.runs[1]?.id).toBe(failedRun.id);
+  });
+
+  const daily = { scheduleType: "daily", timezone: "Europe/Paris", localTime: "09:00" } as const;
+
+  async function createTaskRunning(scheduler: SchedulerService, script: string) {
+    await scheduler.saveExecutionProfile({ workspacePath, command: process.execPath, args: ["-e", script], timeoutMs: 10_000 });
+    return scheduler.createTask({ workspacePath, name: "Task", prompt: "Prompt", recurrence: daily });
+  }
+
+  async function makeDue(): Promise<void> {
+    const ledger = await loadWorkspaceLedger(workspacePath);
+    ledger.tasks[0]!.nextRunAt = new Date(Date.now() - 10_000).toISOString();
+    await saveWorkspaceLedger(ledger);
+  }
+
+  it("still runs a due task when its page is opened before the next check", async () => {
+    const scheduler = new SchedulerService();
+    await createTaskRunning(scheduler, "console.log('done')");
+    await makeDue();
+
+    await scheduler.refreshWorkspaceLedger(workspacePath);
+    await scheduler.tickWithoutDispatcher();
+
+    expect((await loadWorkspaceLedger(workspacePath)).runs[0]?.status).toBe("succeeded");
+  });
+
+  it("answers a manual run at once and keeps changes made while it runs", async () => {
+    const scheduler = new SchedulerService();
+    const task = await createTaskRunning(scheduler, "setTimeout(() => {}, 400)");
+
+    const { run, finished } = await scheduler.startManualRun(task.id, workspacePath);
+    expect(run.status).toBe("running");
+    await scheduler.updateTask(task.id, { workspacePath, name: "Renamed" });
+    await scheduler.createTask({ workspacePath, name: "Second", prompt: "Prompt", recurrence: daily });
+    expect((await finished).status).toBe("succeeded");
+
+    const ledger = await loadWorkspaceLedger(workspacePath);
+    expect(ledger.tasks.map((entry) => entry.name)).toEqual(["Renamed", "Second"]);
+    expect(ledger.runs.map((entry) => entry.status)).toEqual(["succeeded"]);
+  });
+
+  it("closes runs that a restart interrupted", async () => {
+    const scheduler = new SchedulerService();
+    const task = await createTaskRunning(scheduler, "setTimeout(() => {}, 300)");
+    const { finished } = await scheduler.startManualRun(task.id, workspacePath);
+
+    await new SchedulerService().recoverInterruptedRuns();
+
+    const ledger = await loadWorkspaceLedger(workspacePath);
+    expect(ledger.runs[0]?.status).toBe("failed");
+    expect(ledger.runs[0]?.outcomeSummary).toContain("Interrupted");
+    await finished;
+  });
+
+  it("finds a command installed in the user's own folder", async () => {
+    const userBin = path.join(tempHome, ".local", "bin");
+    await mkdir(userBin, { recursive: true });
+    await writeFile(path.join(userBin, "user-only-cli"), "#!/bin/sh\ncat\n", { mode: 0o755 });
+    const scheduler = new SchedulerService();
+    await scheduler.saveExecutionProfile({ workspacePath, command: "user-only-cli", args: [] });
+    const task = await scheduler.createTask({ workspacePath, name: "Task", prompt: "Say hello", recurrence: daily });
+
+    expect((await scheduler.createManualRun(task.id, workspacePath)).outcomeSummary).toContain("Say hello");
   });
 });

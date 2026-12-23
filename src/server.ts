@@ -4,6 +4,7 @@ import { SchedulerService } from "./server/scheduler.js";
 const scheduler = new SchedulerService();
 
 async function main(): Promise<void> {
+  await scheduler.recoverInterruptedRuns();
   const server = await startHttpServer(scheduler);
   const address = server.address();
   if (!address || typeof address === "string") {
@@ -11,8 +12,10 @@ async function main(): Promise<void> {
   }
 
   setInterval(() => {
-    void scheduler.tickWithoutDispatcher();
-  }, 30_000).unref();
+    scheduler.tickWithoutDispatcher().catch((error) => {
+      process.stderr.write(`Schedule check failed: ${error instanceof Error ? error.message : String(error)}\n`);
+    });
+  }, 15_000).unref();
 
   process.stdout.write(`${JSON.stringify({ ready: true, port: address.port })}\n`);
 }

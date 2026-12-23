@@ -44,7 +44,7 @@ export function renderScheduleList(
     item.innerHTML = `
       <div class="wsp-task-head">
         <div>
-          <strong>${task.name}</strong>
+          <strong></strong>
           <p>${task.recurrenceSummary}</p>
         </div>
         <span class="wsp-status-chip">${task.enabled ? "Enabled" : "Paused"}</span>
@@ -55,6 +55,9 @@ export function renderScheduleList(
         ${task.id === highlightedTaskId ? "<span>Saved just now.</span>" : ""}
       </div>
     `;
+
+    // As text: a name may hold markup.
+    item.querySelector("strong")!.textContent = task.name;
 
     const controls = document.createElement("div");
     controls.className = "wsp-inline-actions";

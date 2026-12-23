@@ -90,18 +90,19 @@ The plugin is workspace-scoped. Schedules and execution settings are attached to
 
 ### 2. Configure Execution
 
-In the `Execution` panel:
+Nothing to configure to use Claude Code: a workspace without settings of its own runs its schedules with `claude`, which may edit files but not run commands outside your permission rules.
 
-1. Choose a preset or enter a custom command
-2. Save execution settings
-3. Confirm the status changes to `Ready`
+To use something else, choose a preset under `Runs with`, or open `Advanced` to enter a custom command, then save.
 
 Available presets:
 
+- `Claude Code: can edit files (default)`
+  - command: `claude`
+  - prompt transport: `stdin`
 - `Codex`
   - command: `codex`
   - prompt transport: `stdin`
-- `Claude Code`
+- `Claude Code: full access`
   - command: `claude`
   - prompt transport: `{{prompt}}` argument template
 - `Gemini CLI`
@@ -110,12 +111,12 @@ Available presets:
 
 ### 3. Create A Schedule
 
-1. Enter a name
-2. Enter the prompt to run
-3. Choose the schedule type
-4. Fill the timing fields
-5. Check the preview and next run
-6. Save the schedule
+1. Enter the prompt to run
+2. Choose how often it repeats, and when
+3. Check the next run shown under the form
+4. Select `Schedule`
+
+The name is taken from the prompt and the timezone from your browser. Both can be changed under `Name and timezone`.
 
 When a save succeeds:
 

@@ -90,4 +90,30 @@ describe("task form", () => {
     section.querySelector<HTMLButtonElement>('[data-testid="cancel-edit"]')?.click();
     expect(onCancelEdit).toHaveBeenCalledTimes(1);
   });
+
+  it("needs only a prompt, and stores a picked date as the instant it means in the timezone", () => {
+    const onSubmit = vi.fn();
+    const section = renderTaskForm(null, { onSubmit, onCancelEdit: vi.fn() });
+    seedForm(section, {
+      prompt: "Check the <b>build</b>\nand report",
+      scheduleType: "one_time",
+      timezone: "Europe/Paris",
+      runAt: "2099-01-15T09:00"
+    });
+    section.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: "Check the <b>build</b>",
+      prompt: "Check the <b>build</b>\nand report",
+      recurrence: { scheduleType: "one_time", timezone: "Europe/Paris", runAt: "2099-01-15T08:00:00.000Z" }
+    });
+  });
+
+  it("refuses a date that is already past", () => {
+    const onSubmit = vi.fn();
+    const section = renderTaskForm(null, { onSubmit, onCancelEdit: vi.fn() });
+    seedForm(section, { prompt: "Too late", scheduleType: "one_time", timezone: "Europe/Paris", runAt: "2020-01-15T09:00" });
+    section.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(section.querySelector('[data-testid="task-form-feedback"]')?.textContent).toContain("past");
+  });
 });

@@ -1,3 +1,4 @@
+import { DEFAULT_EXECUTION } from "../shared/model.js";
 import type { ExecutionCapability, ExecutionProfile } from "../shared/model.js";
 
 const LEGACY_CODEX_ARGS = [
@@ -34,7 +35,7 @@ export function createExecutionProfile(input: {
     workspaceKey: input.workspaceKey,
     command,
     args,
-    timeoutMs: input.timeoutMs ?? 300000,
+    timeoutMs: input.timeoutMs ?? DEFAULT_EXECUTION.timeoutMs,
     mode: "local_command",
     lastValidatedAt: new Date().toISOString(),
     validationStatus: command ? "ready" : "invalid"
@@ -66,12 +67,17 @@ export function normalizeExecutionProfile(profile: ExecutionProfile | null): Exe
   };
 }
 
+/** The workspace's own settings, or Claude Code when it has none. */
+export function effectiveExecutionProfile(workspaceKey: string, profile: ExecutionProfile | null): ExecutionProfile {
+  return normalizeExecutionProfile(profile) ?? createExecutionProfile({ workspaceKey, ...DEFAULT_EXECUTION });
+}
+
 export function resolveExecutionCapability(profile: ExecutionProfile | null): ExecutionCapability {
   const normalizedProfile = normalizeExecutionProfile(profile);
   if (!normalizedProfile) {
     return {
-      status: "needs_config",
-      message: "Configure a local execution command to enable automatic prompt runs."
+      status: "ready",
+      message: "Schedules run with Claude Code."
     };
   }
 

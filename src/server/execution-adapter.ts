@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
 import type { ExecutionProfile, WorkspaceTask } from "../shared/model.js";
 
 const OUTPUT_LIMIT = 4000;
@@ -74,6 +76,15 @@ function buildExecutionRequest(task: WorkspaceTask, profile: ExecutionProfile, s
   };
 }
 
+/**
+ * The service that starts plugins has a bare PATH, without the per-user folder
+ * the Claude installer uses, so the CLI there would be missing or outdated.
+ */
+function executionPath(): string {
+  const userBin = path.join(os.homedir(), ".local", "bin");
+  return [userBin, process.env.PATH].filter(Boolean).join(path.delimiter);
+}
+
 export class LocalExecutionAdapter {
   createRequest(task: WorkspaceTask, profile: ExecutionProfile, scheduledFor: string): ExecutionRequestMetadata {
     return buildExecutionRequest(task, profile, scheduledFor);
@@ -105,6 +116,7 @@ export class LocalExecutionAdapter {
           cwd: request.cwd,
           env: {
             ...process.env,
+            PATH: executionPath(),
             SCHEDULED_PROMPT: task.prompt,
             SCHEDULED_TASK_ID: task.id,
             SCHEDULED_TASK_NAME: task.name,
@@ -179,6 +191,9 @@ export class LocalExecutionAdapter {
         });
       });
 
+      // A command that exits without reading its input breaks the pipe. That is
+      // reported by its exit code; unhandled, it would take the scheduler down.
+      child.stdin.on("error", () => undefined);
       if (request.promptTransport === "stdin") {
         child.stdin.write(task.prompt);
       }

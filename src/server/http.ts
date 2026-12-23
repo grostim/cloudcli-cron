@@ -28,11 +28,6 @@ function json<T>(response: http.ServerResponse, statusCode: number, body: T): vo
   response.end(`${JSON.stringify(body)}\n`);
 }
 
-function noContent(response: http.ServerResponse): void {
-  response.statusCode = 204;
-  response.end();
-}
-
 async function readJsonBody(request: http.IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   for await (const chunk of request) {
@@ -136,7 +131,9 @@ export function createHttpHandler(scheduler: SchedulerService): http.RequestList
             throw new Error("workspacePath is required");
           }
           await scheduler.deleteTask(taskId, workspacePath);
-          noContent(response);
+          // Not 204: the plugin host parses every answer as JSON, so an empty one
+          // showed a successful delete as an error.
+          json(response, 200, { ok: true });
           return;
         }
 
@@ -159,7 +156,7 @@ export function createHttpHandler(scheduler: SchedulerService): http.RequestList
               return;
             }
             case "run-now": {
-              const run = await scheduler.createManualRun(taskId, scoped.workspacePath);
+              const { run } = await scheduler.startManualRun(taskId, scoped.workspacePath);
               json(response, 202, { run } satisfies RunResponse);
               return;
             }
@@ -171,7 +168,7 @@ export function createHttpHandler(scheduler: SchedulerService): http.RequestList
 
       if (segments[0] === "v1" && segments[1] === "runs" && segments[2] && request.method === "POST" && segments[3] === "actions" && segments[4] === "retry") {
         const scoped = parseWorkspaceScopedRequest(await readJsonBody(request));
-        const run = await scheduler.retryRun(segments[2], scoped.workspacePath);
+        const { run } = await scheduler.startRetry(segments[2], scoped.workspacePath);
         json(response, 202, { run } satisfies RunResponse);
         return;
       }
@@ -191,7 +188,7 @@ export function createHttpHandler(scheduler: SchedulerService): http.RequestList
 
         switch (segments[5]) {
           case "run-now": {
-            const run = await scheduler.createManualRun(taskId, target.workspacePath);
+            const { run } = await scheduler.startManualRun(taskId, target.workspacePath);
             const task = await loadTaskAfterAction(workspaceKey, taskId);
             json(response, 202, { task, run } satisfies GlobalDashboardActionResponse);
             return;
@@ -211,7 +208,7 @@ export function createHttpHandler(scheduler: SchedulerService): http.RequestList
             if (target.latestActionableRunId !== retryRequest.runId) {
               throw new Error("runId must match the latest actionable run for this task");
             }
-            const run = await scheduler.retryRun(retryRequest.runId, target.workspacePath);
+            const { run } = await scheduler.startRetry(retryRequest.runId, target.workspacePath);
             const task = await loadTaskAfterAction(workspaceKey, taskId);
             json(response, 202, { task, run } satisfies GlobalDashboardActionResponse);
             return;

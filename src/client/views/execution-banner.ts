@@ -1,4 +1,5 @@
 import type { ExecutionProfileRequest } from "../../shared/contracts.js";
+import { DEFAULT_EXECUTION } from "../../shared/model.js";
 import type { ExecutionCapability, ExecutionProfile } from "../../shared/model.js";
 
 export interface ExecutionBannerHandlers {
@@ -16,6 +17,12 @@ interface ExecutionPreset {
 
 const EXECUTION_PRESETS: ExecutionPreset[] = [
   {
+    key: "claude_edits",
+    label: "Claude Code: can edit files (default)",
+    ...DEFAULT_EXECUTION,
+    note: "Edits files on its own. Commands your permission rules do not allow are refused, since nobody is there to answer."
+  },
+  {
     key: "codex",
     label: "Codex",
     command: "codex",
@@ -32,7 +39,7 @@ const EXECUTION_PRESETS: ExecutionPreset[] = [
   },
   {
     key: "claude_code",
-    label: "Claude Code",
+    label: "Claude Code: full access",
     command: "claude",
     args: [
       "-p",
@@ -41,8 +48,8 @@ const EXECUTION_PRESETS: ExecutionPreset[] = [
       "text",
       "--dangerously-skip-permissions"
     ],
-    timeoutMs: 300000,
-    note: "Sends the prompt as a direct CLI argument and disables permission prompts for headless runs."
+    timeoutMs: DEFAULT_EXECUTION.timeoutMs,
+    note: "Runs any command without asking. Only for prompts and projects you trust."
   },
   {
     key: "gemini_cli",
@@ -82,11 +89,10 @@ function splitArgs(raw: string): string[] {
 
 function presetKeyForProfile(profile: ExecutionProfile | null): string {
   if (!profile) {
-    return "";
+    return EXECUTION_PRESETS[0]!.key;
   }
   const matched = EXECUTION_PRESETS.find((preset) =>
     preset.command === profile.command &&
-    preset.timeoutMs === profile.timeoutMs &&
     preset.args.length === profile.args.length &&
     preset.args.every((entry, index) => entry === profile.args[index])
   );
@@ -101,71 +107,49 @@ export function renderExecutionBanner(
   const selectedPresetKey = presetKeyForProfile(profile);
   const section = document.createElement("section");
   section.className = `execution-banner status-${capability.status}`;
+  const selectedPreset = EXECUTION_PRESETS.find((preset) => preset.key === selectedPresetKey);
+  const shown = profile ?? DEFAULT_EXECUTION;
   section.innerHTML = `
     <div class="wsp-section-heading">
-      <h2>Execution</h2>
-      <p>Configure the local command that will receive each scheduled prompt.</p>
+      <h2>Runs with</h2>
     </div>
-    <div class="wsp-status-chip">${statusLabel(capability.status)}</div>
-    <p>${capability.message}</p>
+    ${capability.status === "ready" ? "" : `<div class="wsp-status-chip">${statusLabel(capability.status)}</div><p data-testid="execution-message"></p>`}
     <form class="wsp-form">
       <div class="wsp-field">
-        <label for="wsp-exec-preset">Preset</label>
-        <select id="wsp-exec-preset" name="preset">
-          <option value="">Custom</option>
+        <select name="preset" aria-label="Runs with">
           ${EXECUTION_PRESETS.map((preset) => `<option value="${preset.key}"${selectedPresetKey === preset.key ? " selected" : ""}>${preset.label}</option>`).join("")}
+          <option value=""${selectedPresetKey === "" ? " selected" : ""}>Custom command</option>
         </select>
-        <p>Select a preset to prefill a known local CLI configuration.</p>
+        <p data-testid="execution-preset-note"></p>
       </div>
-      <div class="wsp-form-grid">
-        <div class="wsp-field wsp-field-span-2">
-          <label for="wsp-exec-command">Command</label>
-          <input
-            id="wsp-exec-command"
-            name="command"
-            value="${profile?.command ?? ""}"
-            placeholder="codex"
-            required
-          >
-          <p>Executable name or absolute path launched inside the workspace.</p>
+      <details${selectedPresetKey === "" ? " open" : ""}>
+        <summary>Advanced</summary>
+        <div class="wsp-form-grid">
+          <div class="wsp-field wsp-field-span-2">
+            <label for="wsp-exec-command">Command</label>
+            <input id="wsp-exec-command" name="command" required>
+          </div>
+          <div class="wsp-field wsp-field-span-2">
+            <label for="wsp-exec-args">Arguments</label>
+            <textarea id="wsp-exec-args" name="args" rows="5"></textarea>
+            <p>One per line. The prompt is sent on stdin, or in place of <code>{{prompt}}</code>.</p>
+          </div>
+          <div class="wsp-field">
+            <label for="wsp-exec-timeout">Stop after (ms)</label>
+            <input id="wsp-exec-timeout" name="timeoutMs" type="number" min="1000" step="1000">
+          </div>
         </div>
-        <div class="wsp-field wsp-field-span-2">
-          <label for="wsp-exec-args">Arguments</label>
-          <textarea
-            id="wsp-exec-args"
-            name="args"
-            rows="5"
-            placeholder="exec&#10;--json"
-          >${(profile?.args ?? []).join("\n")}</textarea>
-          <p>One argument per line. The prompt is always sent on stdin. Available templates: <code>{{prompt}}</code>, <code>{{workspacePath}}</code>, <code>{{taskName}}</code>, <code>{{taskId}}</code>, <code>{{scheduledFor}}</code>.</p>
-        </div>
-        <div class="wsp-field">
-          <label for="wsp-exec-timeout">Timeout (ms)</label>
-          <input
-            id="wsp-exec-timeout"
-            name="timeoutMs"
-            type="number"
-            min="1000"
-            step="1000"
-            value="${profile?.timeoutMs ?? 300000}"
-          >
-          <p>Maximum run duration before the command is terminated.</p>
-        </div>
-      </div>
-      <div class="wsp-preview" data-testid="execution-preset-note">
-        <strong>${EXECUTION_PRESETS.find((preset) => preset.key === selectedPresetKey)?.label ?? "Preset behavior"}</strong>
-        <div>${EXECUTION_PRESETS.find((preset) => preset.key === selectedPresetKey)?.note ?? "Custom configuration."}</div>
-      </div>
-      <div class="wsp-preview">
-        <strong>Runtime contract</strong>
-        <div>The prompt is passed on <code>stdin</code> unless your command or args contain <code>{{prompt}}</code>, in which case the template is expanded inline.</div>
-        <div>Environment variables include <code>SCHEDULED_PROMPT</code>, <code>SCHEDULED_WORKSPACE_PATH</code>, <code>SCHEDULED_TASK_NAME</code>, <code>SCHEDULED_TASK_ID</code>, and <code>SCHEDULED_FOR</code>.</div>
-      </div>
+      </details>
       <div class="wsp-form-actions">
-        <button type="submit">Save Execution Settings</button>
+        <button type="submit" class="wsp-secondary-button">Save</button>
       </div>
     </form>
   `;
+  // As properties, not markup: stored settings may hold quotes or angle brackets.
+  const message = section.querySelector<HTMLElement>('[data-testid="execution-message"]');
+  if (message) {
+    message.textContent = capability.message;
+  }
 
   const form = section.querySelector("form");
   const presetSelect = section.querySelector<HTMLSelectElement>('[name="preset"]');
@@ -180,17 +164,26 @@ export function renderExecutionBanner(
     throw new Error("Execution preset fields failed to render");
   }
 
+  commandInput.value = shown.command;
+  argsInput.value = shown.args.join("\n");
+  timeoutInput.value = String(shown.timeoutMs);
+  presetNote.textContent = selectedPreset?.note ?? "Runs the command below in the project folder.";
+  const advanced = section.querySelector("details");
+
   const applyPreset = (presetKey: string): void => {
     const preset = EXECUTION_PRESETS.find((entry) => entry.key === presetKey);
     if (!preset) {
-      presetNote.innerHTML = "<strong>Preset behavior</strong><div>Custom configuration.</div>";
+      presetNote.textContent = "Runs the command below in the project folder.";
+      if (advanced) {
+        advanced.open = true;
+      }
       return;
     }
 
     commandInput.value = preset.command;
     argsInput.value = preset.args.join("\n");
     timeoutInput.value = String(preset.timeoutMs);
-    presetNote.innerHTML = `<strong>${preset.label}</strong><div>${preset.note}</div>`;
+    presetNote.textContent = preset.note;
   };
 
   presetSelect.addEventListener("change", () => {
@@ -203,7 +196,7 @@ export function renderExecutionBanner(
     handlers.onSave({
       command: String(formData.get("command") ?? "").trim(),
       args: splitArgs(String(formData.get("args") ?? "")),
-      timeoutMs: Number(formData.get("timeoutMs") ?? 300000)
+      timeoutMs: Number(formData.get("timeoutMs") ?? DEFAULT_EXECUTION.timeoutMs)
     });
   });
 

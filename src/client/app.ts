@@ -11,6 +11,7 @@ import { renderTaskForm } from "./views/task-form.js";
 
 const STYLE_ID = "workspace-scheduled-prompts-styles";
 const GLOBAL_REFRESH_INTERVAL_MS = 60_000;
+const RUNNING_REFRESH_INTERVAL_MS = 3_000;
 
 function ensureStyles(): void {
   if (document.getElementById(STYLE_ID)) {
@@ -178,7 +179,11 @@ function ensureStyles(): void {
       display: grid;
       gap: 6px;
     }
-    .wsp-field-span-2 { grid-column: span 2; }
+    .wsp-field-span-2 { grid-column: 1 / -1; }
+    /* The display rules above would otherwise win over the hidden attribute. */
+    .workspace-scheduled-prompts [hidden] { display: none; }
+    .workspace-scheduled-prompts summary { cursor: pointer; font-size: 12px; color: var(--wsp-muted); }
+    .workspace-scheduled-prompts summary + * { margin-top: 10px; }
     .wsp-field label {
       font-weight: 600;
       font-size: 12px;
@@ -447,6 +452,13 @@ export class WorkspaceScheduledPromptsApp {
   private unsubscribe: (() => void) | null = null;
   private globalRefreshTimer: ReturnType<typeof setInterval> | null = null;
 
+  private runningTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The open form, kept while the rest is drawn again: a run ending in the
+   * background must not wipe a prompt that is being written.
+   */
+  private form: { key: string; element: HTMLElement } | null = null;
+
   constructor(private readonly container: HTMLElement, private readonly api: PluginAPI) {
     this.rpc = new PluginRpcClient(api);
   }
@@ -471,7 +483,63 @@ export class WorkspaceScheduledPromptsApp {
       clearInterval(this.globalRefreshTimer);
       this.globalRefreshTimer = null;
     }
+    if (this.runningTimer) {
+      clearTimeout(this.runningTimer);
+      this.runningTimer = null;
+    }
+    this.form = null;
     this.container.innerHTML = "";
+  }
+
+  /** While something runs, looks again until its result is there. */
+  private followRunningRuns(): void {
+    if (this.runningTimer || !this.unsubscribe || !this.state.snapshot.runs.some((run) => run.status === "running")) {
+      return;
+    }
+    this.runningTimer = setTimeout(() => {
+      this.runningTimer = null;
+      void this.refreshRuns();
+    }, RUNNING_REFRESH_INTERVAL_MS);
+  }
+
+  private async refreshRuns(): Promise<void> {
+    const { workspacePath } = this.state.snapshot;
+    if (!workspacePath) {
+      return;
+    }
+    try {
+      const { tasks, runs } = await this.rpc.loadWorkspaceState(workspacePath);
+      const current = this.state.snapshot;
+      const isNews = JSON.stringify([tasks, runs]) !== JSON.stringify([current.tasks, current.runs]);
+      if (current.workspacePath === workspacePath && isNews) {
+        this.state.patch({ tasks, runs });
+      }
+    } catch {
+      // Offline for a moment: the next look will tell.
+    }
+    this.followRunningRuns();
+  }
+
+  private taskForm(): HTMLElement {
+    const { workspacePath, editingTaskId } = this.state.snapshot;
+    const key = JSON.stringify([workspacePath, editingTaskId]);
+    if (this.form?.key !== key) {
+      this.form = {
+        key,
+        element: renderTaskForm(this.currentEditingTask(), {
+          onSubmit: (request) => {
+            void this.handleSaveTask(request).catch((error) => {
+              this.state.patch({
+                error: error instanceof Error ? error.message : "Failed to save task.",
+                successMessage: null
+              });
+            });
+          },
+          onCancelEdit: () => this.state.patch({ editingTaskId: null, error: null, successMessage: null })
+        })
+      };
+    }
+    return this.form.element;
   }
 
   private startGlobalRefreshTimer(): void {
@@ -596,10 +664,10 @@ export class WorkspaceScheduledPromptsApp {
       }
       await this.loadGlobalDashboard(true);
       const messageByAction: Record<typeof action, string> = {
-        run_now: `Manual run finished for "${response.task.name}".`,
+        run_now: `"${response.task.name}" started.`,
         pause: `Schedule "${response.task.name}" paused.`,
         resume: `Schedule "${response.task.name}" resumed.`,
-        retry: `Retry finished for "${response.task.name}".`
+        retry: `"${response.task.name}" started again.`
       };
       this.state.patch({
         successMessage: messageByAction[action],
@@ -713,6 +781,7 @@ export class WorkspaceScheduledPromptsApp {
     }
 
     const response = await this.rpc.createTask({ ...request, workspacePath });
+    this.form = null;
     this.state.upsertTask(response.task);
     this.state.patch({
       editingTaskId: null,
@@ -742,6 +811,7 @@ export class WorkspaceScheduledPromptsApp {
       recurrence: request.recurrence
     };
     const response = await this.rpc.updateTask(editingTaskId, update);
+    this.form = null;
     this.state.upsertTask(response.task);
     this.state.patch({
       editingTaskId: null,
@@ -754,7 +824,9 @@ export class WorkspaceScheduledPromptsApp {
 
   private render(): void {
     const snapshot = this.state.snapshot;
+    const focused = document.activeElement;
     this.container.innerHTML = "";
+    this.followRunningRuns();
 
     const root = document.createElement("div");
     root.className = "workspace-scheduled-prompts";
@@ -866,22 +938,10 @@ export class WorkspaceScheduledPromptsApp {
     const left = document.createElement("div");
     left.className = "wsp-stack";
     left.append(
-      renderTaskForm(this.currentEditingTask(), {
-        onSubmit: (request) => {
-          void this.handleSaveTask(request).catch((error) => {
-            this.state.patch({
-              error: error instanceof Error ? error.message : "Failed to save task.",
-              successMessage: null
-            });
-          });
-        },
-        onCancelEdit: () => this.state.patch({ editingTaskId: null, error: null, successMessage: null })
-      })
+      this.taskForm()
     );
 
-    const right = document.createElement("div");
-    right.className = "wsp-stack";
-    right.append(
+    left.append(
       renderExecutionBanner(snapshot.capability, snapshot.executionProfile, {
         onSave: (request) => {
           const workspacePath = this.state.snapshot.workspacePath;
@@ -905,6 +965,8 @@ export class WorkspaceScheduledPromptsApp {
         }
       })
     );
+    const right = document.createElement("div");
+    right.className = "wsp-stack";
     right.append(
       renderScheduleList(snapshot.tasks, {
         onEdit: (taskId) => this.state.patch({
@@ -982,7 +1044,7 @@ export class WorkspaceScheduledPromptsApp {
               runs: [response.run, ...this.state.snapshot.runs.filter((run) => run.id !== response.run.id)],
               error: null
             });
-            return this.reconcileWorkspaceState(workspacePath, "Manual run finished.", taskId);
+            return this.reconcileWorkspaceState(workspacePath, "Run started. The result will show up below.", taskId);
           }).catch((error) => {
             this.state.patch({
               error: error instanceof Error ? error.message : "Failed to start manual run.",
@@ -1003,7 +1065,7 @@ export class WorkspaceScheduledPromptsApp {
             runs: [response.run, ...this.state.snapshot.runs.filter((run) => run.id !== response.run.id)],
             error: null
           });
-          return this.reconcileWorkspaceState(workspacePath, "Retry finished.", null);
+          return this.reconcileWorkspaceState(workspacePath, "Run started again. The result will show up below.", null);
         }).catch((error) => {
           this.state.patch({
             error: error instanceof Error ? error.message : "Failed to retry run.",
@@ -1016,5 +1078,8 @@ export class WorkspaceScheduledPromptsApp {
     root.append(main);
 
     this.container.append(root);
+    if (focused instanceof HTMLElement && this.form?.element.contains(focused)) {
+      focused.focus();
+    }
   }
 }

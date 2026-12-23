@@ -43,10 +43,11 @@ export function renderRunHistory(runs: ScheduledRun[], handlers: RunHistoryHandl
     meta.append(outcome);
 
     const scheduled = document.createElement("span");
-    scheduled.textContent = `Scheduled for: ${run.scheduledFor}`;
+    scheduled.textContent = `Scheduled for: ${new Date(run.scheduledFor).toLocaleString()}`;
     meta.append(scheduled);
 
-    if (run.failureReason) {
+    // The summary of a failed run already opens with the reason.
+    if (run.failureReason && !run.outcomeSummary.includes(run.failureReason)) {
       const failure = document.createElement("span");
       failure.textContent = `Failure: ${run.failureReason}`;
       meta.append(failure);

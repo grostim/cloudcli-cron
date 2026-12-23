@@ -855,7 +855,7 @@ describe("global dashboard view", () => {
             executionRequest: null
           }
         ],
-        executionProfile: null,
+        executionProfile: { workspaceKey: "", command: "", args: [], timeoutMs: 1000, mode: "local_command", lastValidatedAt: null, validationStatus: "invalid" },
         updatedAt: "2026-04-27T08:00:00.000Z"
       });
 
@@ -880,7 +880,7 @@ describe("global dashboard view", () => {
           }
         ],
         runs: [],
-        executionProfile: null,
+        executionProfile: { workspaceKey: "", command: "", args: [], timeoutMs: 1000, mode: "local_command", lastValidatedAt: null, validationStatus: "invalid" },
         updatedAt: "2026-04-27T08:00:00.000Z"
       });
 
@@ -987,7 +987,7 @@ describe("global dashboard view", () => {
               null
             ],
             runs: [],
-            executionProfile: null,
+            executionProfile: { workspaceKey: "", command: "", args: [], timeoutMs: 1000, mode: "local_command", lastValidatedAt: null, validationStatus: "invalid" },
             updatedAt: "2026-04-27T08:00:00.000Z"
           },
           null,

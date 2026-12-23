@@ -179,3 +179,14 @@ export interface CrossWorkspaceActionTarget {
 }
 
 export const RUN_HISTORY_LIMIT = 500;
+
+/**
+ * What runs a schedule when the workspace has no settings of its own: Claude
+ * Code, reading the prompt on stdin, allowed to edit files but not to run
+ * commands outside the user's permission rules.
+ */
+export const DEFAULT_EXECUTION = {
+  command: "claude",
+  args: ["-p", "--output-format", "text", "--permission-mode", "acceptEdits"],
+  timeoutMs: 1_800_000
+};
